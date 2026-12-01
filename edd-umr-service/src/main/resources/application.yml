@@ -1,0 +1,44 @@
+server:
+  port: 8080
+
+spring:
+  flyway:
+    # 既有非空 db_umr 通过 baseline-on-migrate 建立版本 0 基线，再执行 V1/V2；
+    # tb_msg_template 继续由 doc/sql/init.sql 手工维护，不纳入迁移（OQ-07）。
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+    table: flyway_schema_history
+    validate-on-migrate: true
+
+mybatis-plus:
+  type-aliases-package: net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po
+
+umr:
+  push-record:
+    # 总开关：false 时关闭投递记录、重试与清理，回到基线行为
+    enabled: true
+    retry:
+      scan-interval: 30s
+      batch-size: 50
+      max-attempts: 3
+      backoff: [30s, 2m, 10m]
+    retention:
+      default-days: 90
+      max-days: 180
+    cleanup:
+      enabled: true
+      cron: "0 0 3 * * ?"
+      batch-size: 500
+      max-batches-per-run: 20
+      dry-run: false
+    extras:
+      enabled: true
+    # 仅占位；生产由配置中心/Nacos 注入。功能启用且为空时启动失败。
+    vin-hmac-key: ${UMR_VIN_HMAC_KEY:}
+
+sp:
+  jpush:
+    connect-timeout: 2s
+    read-timeout: 5s

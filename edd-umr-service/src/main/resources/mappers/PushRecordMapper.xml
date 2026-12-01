@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.mapper.PushRecordMapper">
+
+    <resultMap id="baseResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.PushRecordPo">
+        <id column="id" property="id"/>
+        <result column="operation_id" property="operationId"/>
+        <result column="event_type" property="eventType"/>
+        <result column="target_account_id" property="targetAccountId"/>
+        <result column="biz_key" property="bizKey"/>
+        <result column="template_code" property="templateCode"/>
+        <result column="vin_masked" property="vinMasked"/>
+        <result column="vin_hash" property="vinHash"/>
+        <result column="push_state" property="pushState"/>
+        <result column="retry_count" property="retryCount"/>
+        <result column="next_retry_time" property="nextRetryTime"/>
+        <result column="external_code" property="externalCode"/>
+        <result column="external_msg_id" property="externalMsgId"/>
+        <result column="fail_reason" property="failReason"/>
+        <result column="extras_digest" property="extrasDigest"/>
+        <result column="extras_keys" property="extrasKeys"/>
+        <result column="occurred_at" property="occurredAt"/>
+        <result column="retention_days" property="retentionDays"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="sent_time" property="sentTime"/>
+        <result column="finish_time" property="finishTime"/>
+        <result column="description" property="description"/>
+        <result column="create_time" property="createTime"/>
+        <result column="create_by" property="createBy"/>
+        <result column="modify_time" property="modifyTime"/>
+        <result column="modify_by" property="modifyBy"/>
+        <result column="row_version" property="rowVersion"/>
+        <result column="row_valid" property="rowValid"/>
+    </resultMap>
+
+    <sql id="baseColumnList">
+        id, operation_id, event_type, target_account_id, biz_key, template_code,
+        vin_masked, vin_hash, push_state, retry_count, next_retry_time,
+        external_code, external_msg_id, fail_reason, extras_digest, extras_keys,
+        occurred_at, retention_days, expire_time, sent_time, finish_time,
+        description, create_time, create_by, modify_time, modify_by, row_version, row_valid
+    </sql>
+
+    <insert id="insertIfAbsent" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO tb_push_record (operation_id, event_type, target_account_id, biz_key, template_code,
+                                    vin_masked, vin_hash, push_state, retry_count, next_retry_time,
+                                    external_code, external_msg_id, fail_reason, extras_digest, extras_keys,
+                                    occurred_at, retention_days, expire_time, sent_time, finish_time,
+                                    description, create_time, create_by, modify_time, modify_by, row_version, row_valid)
+        VALUES (#{operationId}, #{eventType}, #{targetAccountId}, #{bizKey}, #{templateCode},
+                #{vinMasked}, #{vinHash}, #{pushState}, #{retryCount}, #{nextRetryTime},
+                #{externalCode}, #{externalMsgId}, #{failReason}, #{extrasDigest}, #{extrasKeys},
+                #{occurredAt}, #{retentionDays}, #{expireTime}, NULL, NULL,
+                #{description}, #{createTime}, #{createBy}, UTC_TIMESTAMP(3), #{createBy}, 1, 1)
+    </insert>
+
+    <select id="selectByIdempotentKey" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_push_record
+        WHERE operation_id = #{operationId}
+          AND event_type = #{eventType}
+          AND target_account_id = #{targetAccountId}
+        LIMIT 1
+    </select>
+
+    <select id="selectPoById" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_push_record
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <update id="markSent">
+        UPDATE tb_push_record
+        SET push_state      = 'SENT',
+            external_code   = #{externalCode},
+            external_msg_id = #{externalMsgId},
+            fail_reason     = NULL,
+            next_retry_time = NULL,
+            sent_time       = #{sentTime},
+            finish_time     = #{finishTime},
+            modify_time     = UTC_TIMESTAMP(3),
+            row_version     = row_version + 1
+        WHERE id = #{id}
+          AND push_state = 'PENDING'
+          AND row_version = #{rowVersion}
+    </update>
+
+    <update id="markFailed">
+        UPDATE tb_push_record
+        SET push_state      = 'FAILED',
+            external_code   = #{externalCode},
+            fail_reason     = #{failReason},
+            next_retry_time = NULL,
+            finish_time     = #{finishTime},
+            modify_time     = UTC_TIMESTAMP(3),
+            row_version     = row_version + 1
+        WHERE id = #{id}
+          AND push_state = 'PENDING'
+          AND row_version = #{rowVersion}
+    </update>
+
+    <update id="scheduleRetry">
+        UPDATE tb_push_record
+        SET push_state      = 'PENDING',
+            retry_count     = #{retryCount},
+            next_retry_time = #{nextRetryTime},
+            external_code   = #{externalCode},
+            fail_reason     = #{failReason},
+            modify_time     = UTC_TIMESTAMP(3),
+            row_version     = row_version + 1
+        WHERE id = #{id}
+          AND push_state = 'PENDING'
+          AND row_version = #{rowVersion}
+    </update>
+
+    <update id="claimRetry">
+        UPDATE tb_push_record
+        SET retry_count     = retry_count + 1,
+            next_retry_time = NULL,
+            modify_time     = UTC_TIMESTAMP(3),
+            row_version     = row_version + 1
+        WHERE id = #{id}
+          AND push_state = 'PENDING'
+          AND row_version = #{rowVersion}
+          AND next_retry_time IS NOT NULL
+          AND next_retry_time &lt;= #{now}
+    </update>
+
+    <select id="selectDueRetries" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_push_record
+        WHERE push_state = 'PENDING'
+          AND next_retry_time IS NOT NULL
+          AND next_retry_time &lt;= #{now}
+        ORDER BY next_retry_time ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectExpiredIds" resultType="java.lang.Long">
+        SELECT id
+        FROM tb_push_record
+        WHERE expire_time &lt;= #{now}
+        ORDER BY expire_time ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countExpired" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_push_record
+        WHERE expire_time &lt;= #{now}
+    </select>
+
+    <delete id="deleteByIds">
+        DELETE FROM tb_push_record
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <select id="countByTemplateCode" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_push_record
+        WHERE template_code = #{templateCode}
+    </select>
+
+    <select id="selectPageByQuery" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_push_record
+        <where>
+            <if test="query.operationId != null and query.operationId != ''">
+                AND operation_id = #{query.operationId}
+            </if>
+            <if test="query.accountId != null and query.accountId != ''">
+                AND target_account_id = #{query.accountId}
+            </if>
+            <if test="query.state != null">
+                AND push_state = #{query.state}
+            </if>
+            <if test="query.eventType != null and query.eventType != ''">
+                AND event_type = #{query.eventType}
+            </if>
+            <if test="query.bizKey != null and query.bizKey != ''">
+                AND biz_key = #{query.bizKey}
+            </if>
+            <if test="query.beginTime != null">
+                AND create_time &gt;= #{query.beginTime}
+            </if>
+            <if test="query.endTime != null">
+                AND create_time &lt;= #{query.endTime}
+            </if>
+        </where>
+        ORDER BY create_time DESC, id DESC
+    </select>
+
+</mapper>
