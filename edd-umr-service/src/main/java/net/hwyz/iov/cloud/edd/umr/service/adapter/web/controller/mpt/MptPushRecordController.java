@@ -19,6 +19,7 @@ import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
 import net.hwyz.iov.cloud.framework.web.controller.BaseController;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -75,6 +76,22 @@ public class MptPushRecordController extends BaseController {
         page.setPage(source.getPage());
         page.setSize(source.getSize());
         return ApiResponse.ok(page);
+    }
+
+    /**
+     * 投递记录详情（只读，白名单字段）。
+     *
+     * @param id 主键
+     * @return 投递记录详情
+     */
+    @RequiresPermissions("umr:push-record:list")
+    @GetMapping("/{id}")
+    public ApiResponse<MptPushRecordVo> getInfo(@PathVariable Long id) {
+        if (id == null || id <= 0) {
+            throw new BusinessException(UmrErrorCode.INVALID_PARAM, "id 非法: " + id);
+        }
+        log.info("管理后台用户[{}]查询投递记录[{}]", OperatorUtil.currentOperator(), id);
+        return ApiResponse.ok(MptPushRecordAssembler.fromResult(pushRecordAppService.get(id)));
     }
 
 }

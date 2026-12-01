@@ -20,6 +20,7 @@ import java.time.Instant;
 @AllArgsConstructor
 public class PushRecordResult {
 
+    private Long id;
     private String operationId;
     private String eventType;
     private String accountId;

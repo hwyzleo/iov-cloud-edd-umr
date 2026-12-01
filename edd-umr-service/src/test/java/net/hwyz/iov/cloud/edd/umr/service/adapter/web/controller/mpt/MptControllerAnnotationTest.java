@@ -5,6 +5,7 @@ import net.hwyz.iov.cloud.framework.audit.annotation.Log;
 import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.GetMapping;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -45,6 +46,17 @@ class MptControllerAnnotationTest {
         assertPermission(MptPushRecordController.class.getMethod("page",
                 net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MptPushRecordQueryVo.class),
                 "umr:push-record:list");
+        assertPermission(MptPushRecordController.class.getMethod("getInfo", Long.class),
+                "umr:push-record:list");
+    }
+
+    @Test
+    @DisplayName("投递记录详情映射 GET /{id}")
+    void pushRecordDetailMapping() throws Exception {
+        Method getInfo = MptPushRecordController.class.getMethod("getInfo", Long.class);
+        GetMapping mapping = getInfo.getAnnotation(GetMapping.class);
+        assertNotNull(mapping);
+        assertTrue(Arrays.asList(mapping.value()).contains("/{id}"));
     }
 
     private void assertPermission(Method method, String permission) {

@@ -12,6 +12,7 @@ import java.time.Instant;
 @Data
 public class MptPushRecordVo {
 
+    private Long id;
     private String operationId;
     private String eventType;
     private String accountId;

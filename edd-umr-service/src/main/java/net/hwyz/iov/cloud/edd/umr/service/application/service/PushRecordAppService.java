@@ -7,6 +7,8 @@ import net.hwyz.iov.cloud.edd.umr.service.domain.model.PushRecordDo;
 import net.hwyz.iov.cloud.edd.umr.service.domain.query.PushRecordQuery;
 import net.hwyz.iov.cloud.edd.umr.service.domain.repository.PushRecordRepository;
 import net.hwyz.iov.cloud.framework.common.bean.PageResult;
+import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
+import net.hwyz.iov.cloud.framework.common.exception.CommonErrorCode;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -33,25 +35,7 @@ public class PushRecordAppService {
         List<PushRecordDo> list = pushRecordRepository.page(query);
         List<PushRecordResult> items = new ArrayList<>(list.size());
         for (PushRecordDo record : list) {
-            items.add(PushRecordResult.builder()
-                    .operationId(record.getOperationId())
-                    .eventType(record.getEventType())
-                    .accountId(record.getTargetAccountId())
-                    .bizKey(record.getBizKey())
-                    .templateCode(record.getTemplateCode())
-                    .state(record.getPushState() == null ? null : record.getPushState().name())
-                    .retryCount(record.getRetryCount())
-                    .nextRetryTime(record.getNextRetryTime())
-                    .externalCode(record.getExternalCode())
-                    .externalMsgId(record.getExternalMsgId())
-                    .failReason(record.getFailReason())
-                    .occurredAt(record.getOccurredAt())
-                    .createTime(record.getCreateTime())
-                    .sentTime(record.getSentTime())
-                    .finishTime(record.getFinishTime())
-                    .expireTime(record.getExpireTime())
-                    .vinMasked(record.getVinMasked())
-                    .build());
+            items.add(toResult(record));
         }
         PageResult<PushRecordResult> result = new PageResult<>();
         result.setItems(items);
@@ -65,6 +49,42 @@ public class PushRecordAppService {
             result.setSize(items.size());
         }
         return result;
+    }
+
+    /**
+     * 按主键查询单条投递记录（只读，白名单字段）。
+     *
+     * @param id 主键
+     * @return 记录详情
+     * @throws BusinessException 记录不存在（含保留期清理后）
+     */
+    public PushRecordResult get(Long id) {
+        PushRecordDo record = pushRecordRepository.getById(id)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND, "投递记录不存在"));
+        return toResult(record);
+    }
+
+    private PushRecordResult toResult(PushRecordDo record) {
+        return PushRecordResult.builder()
+                .id(record.getId())
+                .operationId(record.getOperationId())
+                .eventType(record.getEventType())
+                .accountId(record.getTargetAccountId())
+                .bizKey(record.getBizKey())
+                .templateCode(record.getTemplateCode())
+                .state(record.getPushState() == null ? null : record.getPushState().name())
+                .retryCount(record.getRetryCount())
+                .nextRetryTime(record.getNextRetryTime())
+                .externalCode(record.getExternalCode())
+                .externalMsgId(record.getExternalMsgId())
+                .failReason(record.getFailReason())
+                .occurredAt(record.getOccurredAt())
+                .createTime(record.getCreateTime())
+                .sentTime(record.getSentTime())
+                .finishTime(record.getFinishTime())
+                .expireTime(record.getExpireTime())
+                .vinMasked(record.getVinMasked())
+                .build();
     }
 
 }

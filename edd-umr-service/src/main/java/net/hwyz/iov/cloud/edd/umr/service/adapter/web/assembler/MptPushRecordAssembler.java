@@ -24,6 +24,7 @@ public final class MptPushRecordAssembler {
             return null;
         }
         MptPushRecordVo vo = new MptPushRecordVo();
+        vo.setId(result.getId());
         vo.setOperationId(result.getOperationId());
         vo.setEventType(result.getEventType());
         vo.setAccountId(result.getAccountId());
