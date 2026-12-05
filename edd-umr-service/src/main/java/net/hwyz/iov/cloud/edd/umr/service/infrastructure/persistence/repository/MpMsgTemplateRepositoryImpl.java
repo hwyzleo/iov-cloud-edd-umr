@@ -61,6 +61,18 @@ public class MpMsgTemplateRepositoryImpl extends AbstractRepository<Long, MpMsgT
     }
 
     @Override
+    public Optional<MpMsgTemplateDo> getByCodeAndType(String code, String type) {
+        if (StrUtil.isBlank(code) || StrUtil.isBlank(type)) {
+            return Optional.empty();
+        }
+        MsgTemplatePo po = msgTemplateMapper.selectPoByCode(code);
+        if (po == null || !type.equals(po.getType()) || StrUtil.isBlank(po.getMsgConfig())) {
+            return Optional.empty();
+        }
+        return Optional.of(toDomain(po));
+    }
+
+    @Override
     public boolean save(MpMsgTemplateDo template) {
         MsgTemplatePo po = toNewPo(template);
         int rows = msgTemplateMapper.insertPo(po);

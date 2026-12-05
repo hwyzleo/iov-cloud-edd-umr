@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.mapper.MessageRecipientMapper">
+
+    <resultMap id="baseResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessageRecipientPo">
+        <id column="id" property="id"/>
+        <result column="message_id" property="messageId"/>
+        <result column="account_id" property="accountId"/>
+        <result column="read_time" property="readTime"/>
+        <result column="push_record_id" property="pushRecordId"/>
+        <result column="row_version" property="rowVersion"/>
+        <result column="row_valid" property="rowValid"/>
+        <result column="create_time" property="createTime"/>
+        <result column="modify_time" property="modifyTime"/>
+    </resultMap>
+
+    <resultMap id="inboxResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessageInboxItemPo">
+        <result column="recipient_id" property="recipientId"/>
+        <result column="message_id" property="messageId"/>
+        <result column="category_code" property="categoryCode"/>
+        <result column="category_name" property="categoryName"/>
+        <result column="title" property="title"/>
+        <result column="content" property="content"/>
+        <result column="publish_time" property="publishTime"/>
+        <result column="read_time" property="readTime"/>
+        <result column="deep_link" property="deepLink"/>
+        <result column="biz_params" property="bizParams"/>
+    </resultMap>
+
+    <resultMap id="recordResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessageRecordItemPo">
+        <id column="id" property="id"/>
+        <result column="message_id" property="messageId"/>
+        <result column="account_id" property="accountId"/>
+        <result column="category_code" property="categoryCode"/>
+        <result column="category_name" property="categoryName"/>
+        <result column="title" property="title"/>
+        <result column="message_state" property="messageState"/>
+        <result column="publish_time" property="publishTime"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="read_time" property="readTime"/>
+        <result column="push_record_id" property="pushRecordId"/>
+        <result column="create_time" property="createTime"/>
+        <result column="row_valid" property="rowValid"/>
+    </resultMap>
+
+    <resultMap id="unreadCountResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessageUnreadCountPo">
+        <result column="category_code" property="code"/>
+        <result column="unread_count" property="count"/>
+    </resultMap>
+
+    <insert id="insertIgnoreBatch">
+        INSERT IGNORE INTO tb_message_recipient (message_id, account_id, read_time, push_record_id,
+                                                 row_version, row_valid, create_time, modify_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.messageId}, #{item.accountId}, NULL, #{item.pushRecordId},
+             1, 1, #{item.createTime}, #{item.modifyTime})
+        </foreach>
+    </insert>
+
+    <select id="countByMessageIdAndAccountId" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_message_recipient
+        WHERE message_id = #{messageId}
+          AND account_id = #{accountId}
+    </select>
+
+    <select id="selectInboxPage" resultMap="inboxResultMap">
+        SELECT r.id            AS recipient_id,
+               m.id            AS message_id,
+               m.category_code AS category_code,
+               c.name          AS category_name,
+               m.title         AS title,
+               m.content       AS content,
+               m.publish_time  AS publish_time,
+               r.read_time     AS read_time,
+               m.deep_link     AS deep_link,
+               m.biz_params    AS biz_params
+        FROM tb_message_recipient r
+                 JOIN tb_message m ON m.id = r.message_id
+                 LEFT JOIN tb_message_category c ON c.code = m.category_code
+        WHERE r.account_id = #{accountId}
+          AND r.row_valid = 1
+          AND m.row_valid = 1
+          AND m.message_state = 'PUBLISHED'
+          AND m.publish_time IS NOT NULL
+          AND m.publish_time &lt;= #{now}
+          AND m.expire_time &gt; #{now}
+        <if test="categoryCode != null and categoryCode != ''">
+            AND m.category_code = #{categoryCode}
+        </if>
+        <if test="cursorTime != null and cursorId != null">
+            AND (m.publish_time &lt; #{cursorTime}
+            OR (m.publish_time = #{cursorTime} AND m.id &lt; #{cursorId}))
+        </if>
+        ORDER BY m.publish_time DESC, m.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectInboxByMessageId" resultMap="inboxResultMap">
+        SELECT r.id            AS recipient_id,
+               m.id            AS message_id,
+               m.category_code AS category_code,
+               c.name          AS category_name,
+               m.title         AS title,
+               m.content       AS content,
+               m.publish_time  AS publish_time,
+               r.read_time     AS read_time,
+               m.deep_link     AS deep_link,
+               m.biz_params    AS biz_params
+        FROM tb_message_recipient r
+                 JOIN tb_message m ON m.id = r.message_id
+                 LEFT JOIN tb_message_category c ON c.code = m.category_code
+        WHERE m.id = #{messageId}
+          AND r.account_id = #{accountId}
+          AND r.row_valid = 1
+          AND m.row_valid = 1
+          AND m.message_state = 'PUBLISHED'
+          AND m.publish_time IS NOT NULL
+          AND m.publish_time &lt;= #{now}
+          AND m.expire_time &gt; #{now}
+        LIMIT 1
+    </select>
+
+    <sql id="visibleJoin">
+        FROM tb_message_recipient r
+        JOIN tb_message m ON m.id = r.message_id
+        WHERE r.account_id = #{accountId}
+        AND r.row_valid = 1
+        AND m.row_valid = 1
+        AND m.message_state = 'PUBLISHED'
+        AND m.publish_time IS NOT NULL
+        AND m.publish_time &lt;= #{now}
+        AND m.expire_time &gt; #{now}
+    </sql>
+
+    <select id="countUnread" resultType="long">
+        SELECT COUNT(*)
+        <include refid="visibleJoin"/>
+        AND r.read_time IS NULL
+        <if test="categoryCode != null and categoryCode != ''">
+            AND m.category_code = #{categoryCode}
+        </if>
+    </select>
+
+    <select id="countUnreadByCategory" resultMap="unreadCountResultMap">
+        SELECT m.category_code AS category_code, COUNT(*) AS unread_count
+        <include refid="visibleJoin"/>
+        AND r.read_time IS NULL
+        GROUP BY m.category_code
+    </select>
+
+    <update id="markRead">
+        UPDATE tb_message_recipient
+        SET read_time   = #{now},
+            modify_time = #{now},
+            row_version = row_version + 1
+        WHERE id = #{recipientId}
+          AND account_id = #{accountId}
+          AND row_valid = 1
+          AND read_time IS NULL
+    </update>
+
+    <update id="markAllRead">
+        UPDATE tb_message_recipient r
+            JOIN tb_message m ON m.id = r.message_id
+        SET r.read_time   = #{now},
+            r.modify_time = #{now},
+            r.row_version = r.row_version + 1
+        WHERE r.account_id = #{accountId}
+          AND r.row_valid = 1
+          AND r.read_time IS NULL
+          AND m.row_valid = 1
+          AND m.message_state = 'PUBLISHED'
+          AND m.expire_time &gt; #{now}
+        <if test="categoryCode != null and categoryCode != ''">
+            AND m.category_code = #{categoryCode}
+        </if>
+    </update>
+
+    <update id="logicalDelete">
+        UPDATE tb_message_recipient
+        SET row_valid   = 0,
+            modify_time = #{now},
+            row_version = row_version + 1
+        WHERE id = #{recipientId}
+          AND account_id = #{accountId}
+          AND row_valid = 1
+    </update>
+
+    <update id="updatePushRecordId">
+        UPDATE tb_message_recipient
+        SET push_record_id = #{pushRecordId},
+            modify_time    = UTC_TIMESTAMP(3)
+        WHERE id = #{recipientId}
+    </update>
+
+    <select id="selectPageRecord" resultMap="recordResultMap">
+        SELECT r.id             AS id,
+               r.message_id     AS message_id,
+               r.account_id     AS account_id,
+               m.category_code  AS category_code,
+               c.name           AS category_name,
+               m.title          AS title,
+               m.message_state  AS message_state,
+               m.publish_time   AS publish_time,
+               m.expire_time    AS expire_time,
+               r.read_time      AS read_time,
+               r.push_record_id AS push_record_id,
+               r.create_time    AS create_time,
+               r.row_valid      AS row_valid
+        FROM tb_message_recipient r
+                 JOIN tb_message m ON m.id = r.message_id
+                 LEFT JOIN tb_message_category c ON c.code = m.category_code
+        WHERE r.row_valid = #{query.rowValid}
+        <if test="query.messageId != null">
+            AND r.message_id = #{query.messageId}
+        </if>
+        <if test="query.accountId != null and query.accountId != ''">
+            AND r.account_id = #{query.accountId}
+        </if>
+        <if test="query.categoryCode != null and query.categoryCode != ''">
+            AND m.category_code = #{query.categoryCode}
+        </if>
+        <if test="query.readState == 'READ'">
+            AND r.read_time IS NOT NULL
+        </if>
+        <if test="query.readState == 'UNREAD'">
+            AND r.read_time IS NULL
+        </if>
+        <if test="query.beginTime != null">
+            AND m.publish_time &gt;= #{query.beginTime}
+        </if>
+        <if test="query.endTime != null">
+            AND m.publish_time &lt;= #{query.endTime}
+        </if>
+        ORDER BY r.id DESC
+    </select>
+
+    <delete id="deleteOrphan">
+        DELETE r
+        FROM tb_message_recipient r
+                 LEFT JOIN tb_message m ON m.id = r.message_id
+        WHERE m.id IS NULL
+        LIMIT #{limit}
+    </delete>
+
+    <select id="countOrphan" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_message_recipient r
+                 LEFT JOIN tb_message m ON m.id = r.message_id
+        WHERE m.id IS NULL
+    </select>
+
+</mapper>

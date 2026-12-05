@@ -58,13 +58,45 @@ class FlywayMigrationTest extends BaseTest {
     }
 
     @Test
-    @DisplayName("基线：既有非空库建立版本 0 后再执行 V1/V2")
+    @DisplayName("基线：既有非空库建立版本 0 后再执行 V1/V2/V3")
     void baselineHistory() {
         List<String> versions = jdbcTemplate.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class);
         assertTrue(versions.contains("0"));
         assertTrue(versions.contains("1"));
         assertTrue(versions.contains("2"));
+        assertTrue(versions.contains("3"));
+    }
+
+    @Test
+    @DisplayName("V3：消息中心四表、分类种子与 MC 模板种子存在")
+    void messageCenterTablesAndSeeds() {
+        for (String table : List.of("tb_message_category", "tb_message", "tb_message_recipient",
+                "tb_message_recipient_watermark")) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'db_umr' AND table_name = ?",
+                    Integer.class, table);
+            assertEquals(1, count, table);
+        }
+        for (String code : List.of("VEHICLE", "SYSTEM", "ANNOUNCEMENT")) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM tb_message_category WHERE code = ? AND row_valid = 1",
+                    Integer.class, code);
+            assertTrue(count != null && count > 0, code);
+        }
+        Integer pushTemplate = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM tb_msg_template WHERE code = 'MESSAGE_CENTER_NOTIFY' AND type = 'MP'",
+                Integer.class);
+        assertEquals(1, pushTemplate);
+        Integer mcTemplate = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM tb_msg_template WHERE code = 'MC_REMOTE_OPERATION_RESULT' AND type = 'MC'",
+                Integer.class);
+        assertEquals(1, mcTemplate);
+        List<String> columnTypes = jdbcTemplate.queryForList(
+                "SELECT DATA_TYPE FROM information_schema.columns WHERE table_schema = 'db_umr' " +
+                        "AND table_name = 'tb_message_recipient' AND column_name IN ('read_time','create_time')",
+                String.class);
+        assertTrue(columnTypes.stream().allMatch(type -> "datetime".equalsIgnoreCase(type)));
     }
 
 }

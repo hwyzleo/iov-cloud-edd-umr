@@ -22,6 +22,15 @@ public interface MpMsgTemplateRepository extends BaseRepository<Long, MpMsgTempl
     Optional<MpMsgTemplateDo> getByCode(String code);
 
     /**
+     * 根据模板代码与类型获取有效模板（消息中心使用 type=MC）。
+     *
+     * @param code 模板代码
+     * @param type 模板类型（MP/MC）
+     * @return 模板
+     */
+    Optional<MpMsgTemplateDo> getByCodeAndType(String code, String type);
+
+    /**
      * 新增模板。
      *
      * @param template 模板领域对象

@@ -41,6 +41,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class PushAppService {
 
+    /** 消息中心提醒事件类型（extras 仅 messageId/categoryCode） **/
+    public static final String EVENT_MESSAGE_CENTER_NOTIFY = "MESSAGE_CENTER_NOTIFY";
+
     private final MpMsgTemplateRepository mpMsgTemplateRepository;
     private final PushRecordRepository pushRecordRepository;
     private final PushDispatchService pushDispatchService;
@@ -170,6 +173,57 @@ public class PushAppService {
     }
 
     /**
+     * 消息中心可选推送：复用冻结契约链路（CIAM 设备解析 → JPUSH → tb_push_record）。
+     * <p>
+     * 推送异常/失败不影响消息落库；operationId = MC:{messageId}:{accountId}。
+     *
+     * @param accountId        账号
+     * @param messageId        消息主体 id
+     * @param categoryCode     分类代码
+     * @param pushTemplateCode 推送模板（type=MP）
+     * @param occurredAt       业务发生时间（可空，默认当前时间）
+     * @return 投递记录 id；幂等命中返回既有 id；operationId 超长等不可投递情况返回空
+     */
+    public java.util.Optional<Long> pushMessageCenter(String accountId, Long messageId, String categoryCode,
+                                                      String pushTemplateCode, Instant occurredAt) {
+        MpMsgTemplateDo template = mpMsgTemplateRepository.getByCode(pushTemplateCode)
+                .orElseThrow(() -> invalid("推送模板不存在或非 MP: " + pushTemplateCode));
+        msgConfigValidator.validate(template.getMsgConfig(), template.getMsgTitle(), template.getMsgContent());
+        String operationId = "MC:" + messageId + ":" + accountId;
+        if (operationId.length() > 64) {
+            log.warn("消息中心推送 operationId 超长，跳过推送 messageId={}", messageId);
+            return java.util.Optional.empty();
+        }
+        Map<String, Object> extras = controlledExtrasFactory.buildMessageCenter(messageId, categoryCode);
+        Instant now = clock.instant();
+        int retentionDays = resolveRetentionDays();
+        PushRecordDo record = PushRecordDo.builder()
+                .operationId(operationId)
+                .eventType(EVENT_MESSAGE_CENTER_NOTIFY)
+                .targetAccountId(accountId)
+                .bizKey("")
+                .templateCode(pushTemplateCode)
+                .pushState(PushState.PENDING)
+                .retryCount(0)
+                .extrasDigest(controlledExtrasFactory.digest(extras))
+                .extrasKeys(controlledExtrasFactory.keys(extras))
+                .occurredAt(occurredAt == null ? now : occurredAt)
+                .retentionDays(retentionDays)
+                .expireTime(now.plus(retentionDays, ChronoUnit.DAYS))
+                .createTime(now)
+                .rowVersion(1)
+                .rowValid(true)
+                .build();
+        if (!pushRecordRepository.insertIfAbsent(record)) {
+            log.info("消息中心推送幂等命中 messageId={} accountId={}", messageId, accountId);
+            return pushRecordRepository.getByIdempotentKey(operationId, EVENT_MESSAGE_CENTER_NOTIFY, accountId)
+                    .map(PushRecordDo::getId);
+        }
+        deliverAndRecord(record, template, extras);
+        return java.util.Optional.of(record.getId());
+    }
+
+    /**
      * 重试一条已抢占的 PENDING 记录。
      *
      * @param record 已 claim 的记录（retry_count 已递增）
@@ -278,6 +332,10 @@ public class PushAppService {
     }
 
     private Map<String, Object> retryExtras(PushRecordDo record, MpMsgTemplateDo template) {
+        if (EVENT_MESSAGE_CENTER_NOTIFY.equals(record.getEventType())) {
+            // 消息中心提醒模板 5 键集合不变，模板 extras 为空时按无 extras 重试
+            return template.getMessage() == null ? null : template.getMessage().getExtras();
+        }
         if (StrUtil.isNotBlank(record.getBizKey())) {
             return template.getMessage() == null ? null : template.getMessage().getExtras();
         }

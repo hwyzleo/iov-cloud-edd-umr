@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.mapper.MessageWatermarkMapper">
+
+    <resultMap id="baseResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessageWatermarkPo">
+        <id column="id" property="id"/>
+        <result column="account_id" property="accountId"/>
+        <result column="watermark" property="watermark"/>
+        <result column="row_version" property="rowVersion"/>
+        <result column="create_time" property="createTime"/>
+        <result column="modify_time" property="modifyTime"/>
+    </resultMap>
+
+    <select id="selectByAccount" resultMap="baseResultMap">
+        SELECT id, account_id, watermark, row_version, create_time, modify_time
+        FROM tb_message_recipient_watermark
+        WHERE account_id = #{accountId}
+        LIMIT 1
+    </select>
+
+    <insert id="insertIgnoreAccount">
+        INSERT IGNORE INTO tb_message_recipient_watermark (account_id, watermark, row_version, create_time, modify_time)
+        VALUES (#{accountId}, '1970-01-01 00:00:00.000', 1, #{now}, #{now})
+    </insert>
+
+    <update id="advanceWatermark">
+        UPDATE tb_message_recipient_watermark
+        SET watermark   = GREATEST(watermark, #{watermark}),
+            modify_time = #{now},
+            row_version = row_version + 1
+        WHERE account_id = #{accountId}
+    </update>
+
+</mapper>

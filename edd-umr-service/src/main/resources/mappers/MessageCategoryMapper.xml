@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.mapper.MessageCategoryMapper">
+
+    <resultMap id="baseResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessageCategoryPo">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="name" property="name"/>
+        <result column="sort" property="sort"/>
+        <result column="description" property="description"/>
+        <result column="row_version" property="rowVersion"/>
+        <result column="row_valid" property="rowValid"/>
+        <result column="create_time" property="createTime"/>
+        <result column="create_by" property="createBy"/>
+        <result column="modify_time" property="modifyTime"/>
+        <result column="modify_by" property="modifyBy"/>
+    </resultMap>
+
+    <sql id="baseColumnList">
+        id, code, name, sort, description, row_version, row_valid,
+        create_time, create_by, modify_time, modify_by
+    </sql>
+
+    <insert id="insertPo" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO tb_message_category (code, name, sort, description, row_version, row_valid,
+                                         create_time, create_by, modify_time, modify_by)
+        VALUES (#{code}, #{name}, #{sort}, #{description}, 1, 1,
+                #{createTime}, #{createBy}, #{modifyTime}, #{modifyBy})
+    </insert>
+
+    <update id="updateWithVersion">
+        UPDATE tb_message_category
+        SET name        = #{name},
+            sort        = #{sort},
+            description = #{description},
+            modify_by   = #{modifyBy},
+            modify_time = #{modifyTime},
+            row_version = row_version + 1
+        WHERE id = #{id}
+          AND row_version = #{rowVersion}
+          AND row_valid = 1
+    </update>
+
+    <update id="logicalDeleteByIds">
+        UPDATE tb_message_category
+        SET row_valid   = 0,
+            modify_by   = #{modifyBy},
+            modify_time = UTC_TIMESTAMP(3),
+            row_version = row_version + 1
+        WHERE row_valid = 1
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <select id="selectPoById" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message_category
+        WHERE id = #{id}
+          AND row_valid = 1
+        LIMIT 1
+    </select>
+
+    <select id="selectPoByCode" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message_category
+        WHERE code = #{code}
+          AND row_valid = 1
+        LIMIT 1
+    </select>
+
+    <select id="selectPoByIds" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message_category
+        WHERE row_valid = 1
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectValidList" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message_category
+        WHERE row_valid = 1
+        ORDER BY sort ASC, id ASC
+    </select>
+
+    <select id="selectPageByQuery" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message_category
+        WHERE row_valid = #{rowValid}
+        <if test="code != null and code != ''">
+            AND code = #{code}
+        </if>
+        <if test="name != null and name != ''">
+            AND name LIKE CONCAT('%', #{name}, '%')
+        </if>
+        ORDER BY sort ASC, id ASC
+    </select>
+
+    <select id="countByCodeExcludingId" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_message_category
+        WHERE code = #{code}
+        <if test="excludeId != null">
+            AND id != #{excludeId}
+        </if>
+    </select>
+
+</mapper>

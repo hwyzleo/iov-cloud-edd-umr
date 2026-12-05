@@ -53,4 +53,15 @@ class ControlledExtrasFactoryTest {
         assertNotEquals(digest1, factory.digest(Map.of("a", "b")));
     }
 
+    @Test
+    @DisplayName("消息中心 extras 固定 2 键且仅含 messageId/categoryCode")
+    void buildMessageCenter() {
+        ControlledExtrasFactory factory = new ControlledExtrasFactory(objectMapper, true);
+        Map<String, Object> extras = factory.buildMessageCenter(123L, "VEHICLE");
+        assertEquals(2, extras.size());
+        assertEquals("123", extras.get("messageId"));
+        assertEquals("VEHICLE", extras.get("categoryCode"));
+        assertEquals("categoryCode,messageId", factory.keys(extras));
+    }
+
 }

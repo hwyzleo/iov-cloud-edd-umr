@@ -35,6 +35,7 @@ import java.util.List;
 public class TemplateAppService {
 
     private static final String MP_TEMPLATE_TYPE = "MP";
+    private static final String MC_TEMPLATE_TYPE = "MC";
 
     private final MpMsgTemplateRepository mpMsgTemplateRepository;
     private final PushRecordRepository pushRecordRepository;
@@ -97,7 +98,7 @@ public class TemplateAppService {
         MpMsgTemplateDo template = MpMsgTemplateDo.builder()
                 .name(cmd.getName())
                 .code(cmd.getCode())
-                .type(MP_TEMPLATE_TYPE)
+                .type(cmd.getType())
                 .msgTitle(cmd.getMsgTitle())
                 .msgContent(cmd.getMsgContent())
                 .msgConfig(msgConfig)
@@ -124,12 +125,15 @@ public class TemplateAppService {
         MpMsgTemplateDo existing = mpMsgTemplateRepository.getById(cmd.getId())
                 .filter(item -> Boolean.TRUE.equals(item.getRowValid()))
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND, "模板不存在"));
-        String msgConfig = validateAndNormalize(cmd.getName(), cmd.getCode(), cmd.getType(),
+        if (!existing.getType().equals(cmd.getType())) {
+            throw invalid("模板类型不可修改: " + existing.getType());
+        }
+        String msgConfig = validateAndNormalize(cmd.getName(), cmd.getCode(), existing.getType(),
                 cmd.getMsgTitle(), cmd.getMsgContent(), cmd.getDescription(), cmd.getMsgConfig());
         if (mpMsgTemplateRepository.existsByCode(cmd.getCode(), cmd.getId())) {
             throw invalid("模板代码已存在: " + cmd.getCode());
         }
-        existing.update(cmd.getName(), cmd.getCode(), MP_TEMPLATE_TYPE, cmd.getMsgTitle(),
+        existing.update(cmd.getName(), cmd.getCode(), existing.getType(), cmd.getMsgTitle(),
                 cmd.getMsgContent(), msgConfig, cmd.getDescription());
         MpMsgTemplateDo update = MpMsgTemplateDo.builder()
                 .id(existing.getId())
@@ -217,14 +221,14 @@ public class TemplateAppService {
         validateLength("模板代码", code, 50);
         validateLength("消息标题", msgTitle, 255);
         validateLength("消息内容", msgContent, 4000);
-        if (!MP_TEMPLATE_TYPE.equals(type)) {
-            throw invalid("模板类型仅接受 MP");
+        if (!MP_TEMPLATE_TYPE.equals(type) && !MC_TEMPLATE_TYPE.equals(type)) {
+            throw invalid("模板类型仅接受 MP 或 MC");
         }
         if (msgConfig == null || msgConfig.isNull()) {
             throw invalid("msgConfig 不能为空");
         }
         validateLength("备注", description, 255);
-        return msgConfigValidator.validate(msgConfig.toString(), msgTitle, msgContent);
+        return msgConfigValidator.validate(type, msgConfig.toString(), msgTitle, msgContent);
     }
 
     private void validateLength(String field, String value, int maxLength) {

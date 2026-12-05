@@ -25,6 +25,16 @@ public enum UmrErrorCode implements ErrorCode, HttpStatusAware {
         public int getHttpStatus() {
             return 400;
         }
+    },
+
+    /**
+     * 缺少移动端鉴权透传头（复用框架通用参数码，不新增专属数字码段）
+     */
+    MOBILE_AUTH_HEADER_MISSING("100001", "缺少移动端鉴权头") {
+        @Override
+        public int getHttpStatus() {
+            return 401;
+        }
     };
 
     private final String code;

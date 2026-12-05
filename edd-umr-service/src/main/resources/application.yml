@@ -16,6 +16,29 @@ mybatis-plus:
   type-aliases-package: net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po
 
 umr:
+  message:
+    # 总开关：false 时关闭消息中心入口与清理调度（表保留）
+    enabled: true
+    default-ttl-days: 180
+    max-ttl-days: 365
+    deeplink:
+      allowed-schemes: [https, iovapp://]
+    send:
+      max-account-ids: 500
+    materialize:
+      max-per-call: 100
+    cleanup:
+      enabled: true
+      cron: "0 30 3 * * ?"
+      batch-size: 500
+      max-batches-per-run: 20
+      dry-run: false
+      grace-days: 7
+    mobile:
+      auth-header: X-Account-Id
+      default-page-size: 20
+      max-page-size: 50
+
   push-record:
     # 总开关：false 时关闭投递记录、重试与清理，回到基线行为
     enabled: true

@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.mapper.MessageMapper">
+
+    <resultMap id="baseResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.MessagePo">
+        <id column="id" property="id"/>
+        <result column="category_code" property="categoryCode"/>
+        <result column="title" property="title"/>
+        <result column="content" property="content"/>
+        <result column="template_code" property="templateCode"/>
+        <result column="source" property="source"/>
+        <result column="target_type" property="targetType"/>
+        <result column="target_account_ids" property="targetAccountIds"/>
+        <result column="deep_link" property="deepLink"/>
+        <result column="biz_params" property="bizParams"/>
+        <result column="biz_key" property="bizKey"/>
+        <result column="message_state" property="messageState"/>
+        <result column="publish_time" property="publishTime"/>
+        <result column="revoke_time" property="revokeTime"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="push_enabled" property="pushEnabled"/>
+        <result column="push_template_code" property="pushTemplateCode"/>
+        <result column="row_version" property="rowVersion"/>
+        <result column="row_valid" property="rowValid"/>
+        <result column="create_time" property="createTime"/>
+        <result column="create_by" property="createBy"/>
+        <result column="modify_time" property="modifyTime"/>
+        <result column="modify_by" property="modifyBy"/>
+    </resultMap>
+
+    <resultMap id="announcementResultMap"
+               type="net.hwyz.iov.cloud.edd.umr.service.infrastructure.persistence.po.AnnouncementCandidatePo">
+        <result column="id" property="messageId"/>
+        <result column="publish_time" property="publishTime"/>
+    </resultMap>
+
+    <sql id="baseColumnList">
+        id, category_code, title, content, template_code, source, target_type, target_account_ids,
+        deep_link, biz_params, biz_key, message_state, publish_time, revoke_time, expire_time,
+        push_enabled, push_template_code, row_version, row_valid,
+        create_time, create_by, modify_time, modify_by
+    </sql>
+
+    <insert id="insertMessage" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO tb_message (category_code, title, content, template_code, source, target_type,
+                                target_account_ids, deep_link, biz_params, biz_key, message_state,
+                                publish_time, revoke_time, expire_time, push_enabled, push_template_code,
+                                row_version, row_valid, create_time, create_by, modify_time, modify_by)
+        VALUES (#{categoryCode}, #{title}, #{content}, #{templateCode}, #{source}, #{targetType},
+                #{targetAccountIds}, #{deepLink}, #{bizParams}, #{bizKey}, #{messageState},
+                #{publishTime}, #{revokeTime}, #{expireTime}, #{pushEnabled}, #{pushTemplateCode},
+                1, 1, #{createTime}, #{createBy}, #{modifyTime}, #{modifyBy})
+    </insert>
+
+    <update id="updateDraftWithVersion">
+        UPDATE tb_message
+        SET category_code      = #{categoryCode},
+            title              = #{title},
+            content            = #{content},
+            template_code      = #{templateCode},
+            target_type        = #{targetType},
+            target_account_ids = #{targetAccountIds},
+            deep_link          = #{deepLink},
+            biz_params         = #{bizParams},
+            biz_key            = #{bizKey},
+            expire_time        = #{expireTime},
+            push_enabled       = #{pushEnabled},
+            push_template_code = #{pushTemplateCode},
+            modify_by          = #{modifyBy},
+            modify_time        = #{modifyTime},
+            row_version        = row_version + 1
+        WHERE id = #{id}
+          AND row_version = #{rowVersion}
+          AND message_state = 'DRAFT'
+          AND row_valid = 1
+    </update>
+
+    <update id="publish">
+        UPDATE tb_message
+        SET message_state = 'PUBLISHED',
+            publish_time  = #{publishTime},
+            expire_time   = #{expireTime},
+            modify_by     = #{modifyBy},
+            modify_time   = #{publishTime},
+            row_version   = row_version + 1
+        WHERE id = #{id}
+          AND row_version = #{rowVersion}
+          AND message_state = 'DRAFT'
+          AND row_valid = 1
+    </update>
+
+    <update id="revoke">
+        UPDATE tb_message
+        SET message_state = 'REVOKED',
+            revoke_time   = #{revokeTime},
+            modify_by     = #{modifyBy},
+            modify_time   = #{revokeTime},
+            row_version   = row_version + 1
+        WHERE id = #{id}
+          AND row_version = #{rowVersion}
+          AND message_state = 'PUBLISHED'
+          AND row_valid = 1
+    </update>
+
+    <update id="logicalDeleteDraftByIds">
+        UPDATE tb_message
+        SET row_valid   = 0,
+            modify_by   = #{modifyBy},
+            modify_time = UTC_TIMESTAMP(3),
+            row_version = row_version + 1
+        WHERE row_valid = 1
+          AND message_state = 'DRAFT'
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <select id="selectPoById" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="selectByBizKey" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message
+        WHERE biz_key = #{bizKey}
+          AND template_code = #{templateCode}
+          AND row_valid = 1
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectPageByQuery" resultMap="baseResultMap">
+        SELECT <include refid="baseColumnList"/>
+        FROM tb_message
+        WHERE row_valid = #{query.rowValid}
+        <if test="query.categoryCode != null and query.categoryCode != ''">
+            AND category_code = #{query.categoryCode}
+        </if>
+        <if test="query.templateCode != null and query.templateCode != ''">
+            AND template_code = #{query.templateCode}
+        </if>
+        <if test="query.state != null">
+            AND message_state = #{query.state}
+        </if>
+        <if test="query.source != null">
+            AND source = #{query.source}
+        </if>
+        <if test="query.targetType != null">
+            AND target_type = #{query.targetType}
+        </if>
+        <if test="query.title != null and query.title != ''">
+            AND title LIKE CONCAT('%', #{query.title}, '%')
+        </if>
+        <if test="query.bizKey != null and query.bizKey != ''">
+            AND biz_key = #{query.bizKey}
+        </if>
+        <if test="query.beginTime != null">
+            AND publish_time &gt;= #{query.beginTime}
+        </if>
+        <if test="query.endTime != null">
+            AND publish_time &lt;= #{query.endTime}
+        </if>
+        ORDER BY id DESC
+    </select>
+
+    <select id="countActiveByCategoryCode" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_message
+        WHERE category_code = #{categoryCode}
+          AND row_valid = 1
+    </select>
+
+    <select id="selectAnnouncements" resultMap="announcementResultMap">
+        SELECT id, publish_time
+        FROM tb_message
+        WHERE row_valid = 1
+          AND message_state = 'PUBLISHED'
+          AND target_type = 'ALL'
+          AND publish_time IS NOT NULL
+          AND publish_time &gt; #{watermark}
+          AND publish_time &lt;= #{now}
+          AND expire_time &gt; #{now}
+        ORDER BY publish_time ASC, id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectExpiredIds" resultType="long">
+        SELECT id
+        FROM tb_message
+        WHERE expire_time &lt;= #{cutoff}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countExpired" resultType="long">
+        SELECT COUNT(*)
+        FROM tb_message
+        WHERE expire_time &lt;= #{cutoff}
+    </select>
+
+    <delete id="deleteByIds">
+        DELETE FROM tb_message
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+</mapper>

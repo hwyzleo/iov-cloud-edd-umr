@@ -60,6 +60,25 @@ public class ControlledExtrasFactory {
     }
 
     /**
+     * 构建消息中心提醒 extras（固定且仅含 messageId/categoryCode）。
+     * <p>
+     * 仅用于 {@code MESSAGE_CENTER_NOTIFY} 事件，不改动远程操作结果的 5 键集合。
+     *
+     * @param messageId    消息主体 id
+     * @param categoryCode 分类代码
+     * @return 受控 extras；关闭时返回 null
+     */
+    public Map<String, Object> buildMessageCenter(Long messageId, String categoryCode) {
+        if (!extrasEnabled) {
+            return null;
+        }
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put("messageId", messageId == null ? null : String.valueOf(messageId));
+        extras.put("categoryCode", categoryCode);
+        return extras;
+    }
+
+    /**
      * 键排序后的规范化 JSON 的 SHA-256；空值返回 null。
      *
      * @param extras extras
