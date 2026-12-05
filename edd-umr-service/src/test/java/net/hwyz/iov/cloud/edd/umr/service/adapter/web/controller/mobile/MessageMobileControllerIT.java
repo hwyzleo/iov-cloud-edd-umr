@@ -8,8 +8,8 @@ import net.hwyz.iov.cloud.edd.umr.service.domain.model.valueobject.MessageState;
 import net.hwyz.iov.cloud.edd.umr.service.domain.model.valueobject.MessageTargetType;
 import net.hwyz.iov.cloud.edd.umr.service.domain.repository.MessageRecipientRepository;
 import net.hwyz.iov.cloud.edd.umr.service.domain.repository.MessageRepository;
-import net.hwyz.iov.cloud.edd.umr.service.adapter.web.filter.MobileAccountHeaderFilter;
-import net.hwyz.iov.cloud.edd.umr.service.infrastructure.config.MessageProperties;
+import net.hwyz.iov.cloud.framework.common.constant.CustomHeaders;
+import net.hwyz.iov.cloud.framework.security.interceptor.HeaderInterceptor;
 import net.hwyz.iov.cloud.framework.web.handler.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,24 +31,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * APP 消息中心接口集成测试（鉴权头、游标分页、已读与删除）。
+ * APP 消息中心接口集成测试（平台身份头透传、游标分页、已读与删除）。
+ * <p>
+ * 鉴权边界在 SGW + CIAM：测试通过框架 {@link HeaderInterceptor} 模拟 SGW 注入的 {@code X-User-Id}，
+ * 验证 UMR 只消费安全上下文；缺可信身份头为内部错误（500），不得为 401。
  *
  * @author hwyz_leo
  */
 class MessageMobileControllerIT extends BaseTest {
 
-    private static final String ACCOUNT_HEADER = "X-Account-Id";
     /** 框架成功码 **/
     private static final String SUCCESS_CODE = "000000";
     /** 框架参数错误码 **/
     private static final String INVALID_PARAM_CODE = "100001";
+    /** 框架系统内部错误码 **/
+    private static final String INTERNAL_ERROR_CODE = "100002";
     /** 框架资源不存在码 **/
     private static final String NOT_FOUND_CODE = "100004";
 
     @Autowired
     private MessageMobileController messageMobileController;
-    @Autowired
-    private MessageProperties messageProperties;
     @Autowired
     private MessageRepository messageRepository;
     @Autowired
@@ -59,33 +61,34 @@ class MessageMobileControllerIT extends BaseTest {
     @BeforeEach
     void setUpMockMvc() {
         mockMvc = MockMvcBuilders.standaloneSetup(messageMobileController)
-                .addFilter(new MobileAccountHeaderFilter(messageProperties))
+                .addInterceptors(new HeaderInterceptor())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
     @Test
-    @DisplayName("TC-004-11：缺少 X-Account-Id 返回 401")
-    void missingHeader() throws Exception {
+    @DisplayName("缺可信身份头返回 500，严禁 401（真实 401 只来自 SGW）")
+    void missingIdentityIsServerError() throws Exception {
         mockMvc.perform(get("/api/mobile/message/v1/page"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value(INVALID_PARAM_CODE))
-                .andExpect(jsonPath("$.message").isNotEmpty());
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value(INTERNAL_ERROR_CODE));
         mockMvc.perform(get("/api/mobile/message/v1/unread-count"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value(INVALID_PARAM_CODE));
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value(INTERNAL_ERROR_CODE));
+        mockMvc.perform(post("/api/mobile/message/v1/read-all"))
+                .andExpect(status().isInternalServerError());
     }
 
     @Test
-    @DisplayName("TC-004-04：按透传头返回本账号消息，忽略 accountId 查询参数")
-    void pageUsesHeaderOnly() throws Exception {
+    @DisplayName("TC-004-04：按平台身份头返回本账号消息，忽略 accountId 查询参数")
+    void pageUsesIdentityHeaderOnly() throws Exception {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         String accountId = "acc-" + UUID.randomUUID();
         String otherAccount = "acc-" + UUID.randomUUID();
         Long messageId = publishedMessage(accountId, otherAccount, now);
 
         mockMvc.perform(get("/api/mobile/message/v1/page")
-                        .header(ACCOUNT_HEADER, accountId)
+                        .header(CustomHeaders.USER_ID, accountId)
                         .param("accountId", otherAccount)
                         .param("pageSize", "10"))
                 .andExpect(status().isOk())
@@ -94,11 +97,11 @@ class MessageMobileControllerIT extends BaseTest {
                 .andExpect(jsonPath("$.data.items[0].messageId").value(messageId))
                 .andExpect(jsonPath("$.data.items[0].read").value(false));
 
-        mockMvc.perform(get("/api/mobile/message/v1/page").header(ACCOUNT_HEADER, otherAccount))
+        mockMvc.perform(get("/api/mobile/message/v1/page").header(CustomHeaders.USER_ID, otherAccount))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1));
 
-        mockMvc.perform(get("/api/mobile/message/v1/page").header(ACCOUNT_HEADER, "acc-" + UUID.randomUUID()))
+        mockMvc.perform(get("/api/mobile/message/v1/page").header(CustomHeaders.USER_ID, "acc-" + UUID.randomUUID()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(0));
     }
@@ -107,50 +110,59 @@ class MessageMobileControllerIT extends BaseTest {
     @DisplayName("非法游标按信封面返回 HTTP 200 + 参数错误码")
     void invalidCursor() throws Exception {
         mockMvc.perform(get("/api/mobile/message/v1/page")
-                        .header(ACCOUNT_HEADER, "acc-" + UUID.randomUUID())
+                        .header(CustomHeaders.USER_ID, "acc-" + UUID.randomUUID())
                         .param("cursor", "not-base64!"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(INVALID_PARAM_CODE));
     }
 
     @Test
-    @DisplayName("详情、已读、全部已读与删除均按透传账号处理")
+    @DisplayName("详情、已读、全部已读与删除均按安全上下文账号处理")
     void detailReadAndDelete() throws Exception {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         String accountId = "acc-" + UUID.randomUUID();
         String otherAccount = "acc-" + UUID.randomUUID();
         Long messageId = publishedMessage(accountId, otherAccount, now);
 
-        mockMvc.perform(get("/api/mobile/message/v1/" + messageId).header(ACCOUNT_HEADER, accountId))
+        mockMvc.perform(get("/api/mobile/message/v1/" + messageId).header(CustomHeaders.USER_ID, accountId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(SUCCESS_CODE))
                 .andExpect(jsonPath("$.data.content").value("正文"))
                 .andExpect(jsonPath("$.data.deepLink").value("iovapp://message/detail"));
 
         mockMvc.perform(post("/api/mobile/message/v1/" + messageId + "/read")
-                        .header(ACCOUNT_HEADER, accountId).contentType(MediaType.APPLICATION_JSON))
+                        .header(CustomHeaders.USER_ID, accountId).contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(SUCCESS_CODE));
-        mockMvc.perform(get("/api/mobile/message/v1/unread-count").header(ACCOUNT_HEADER, accountId))
+        mockMvc.perform(get("/api/mobile/message/v1/unread-count").header(CustomHeaders.USER_ID, accountId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(0));
 
-        mockMvc.perform(post("/api/mobile/message/v1/read-all").header(ACCOUNT_HEADER, accountId))
+        mockMvc.perform(post("/api/mobile/message/v1/read-all").header(CustomHeaders.USER_ID, accountId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(SUCCESS_CODE))
                 .andExpect(jsonPath("$.data").isNumber());
 
-        mockMvc.perform(delete("/api/mobile/message/v1/" + messageId).header(ACCOUNT_HEADER, accountId))
+        mockMvc.perform(delete("/api/mobile/message/v1/" + messageId).header(CustomHeaders.USER_ID, accountId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(SUCCESS_CODE));
-        mockMvc.perform(get("/api/mobile/message/v1/page").header(ACCOUNT_HEADER, accountId))
+        mockMvc.perform(get("/api/mobile/message/v1/page").header(CustomHeaders.USER_ID, accountId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(0));
 
         mockMvc.perform(get("/api/mobile/message/v1/" + messageId)
-                        .header(ACCOUNT_HEADER, "acc-" + UUID.randomUUID()))
+                        .header(CustomHeaders.USER_ID, "acc-" + UUID.randomUUID()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(NOT_FOUND_CODE));
+    }
+
+    @Test
+    @DisplayName("历史自造身份头 X-Account-Id 不再被识别（不产生 200 数据）")
+    void legacyHeaderIsIgnored() throws Exception {
+        String accountId = "acc-" + UUID.randomUUID();
+        mockMvc.perform(get("/api/mobile/message/v1/unread-count").header("X-Account-Id", accountId))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value(INTERNAL_ERROR_CODE));
     }
 
     private Long publishedMessage(String accountId, String otherAccount, Instant now) {

@@ -92,8 +92,6 @@ public class MessageProperties {
 
     @Data
     public static class Mobile {
-        /** SGW 透传账号头 **/
-        private String authHeader = "X-Account-Id";
         /** 列表默认页大小 **/
         private int defaultPageSize = 20;
         /** 列表页大小上限 **/

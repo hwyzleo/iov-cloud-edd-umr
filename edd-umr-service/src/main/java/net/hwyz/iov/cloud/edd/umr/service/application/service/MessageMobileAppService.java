@@ -7,6 +7,7 @@ import net.hwyz.iov.cloud.edd.umr.service.application.dto.result.MessageInboxIte
 import net.hwyz.iov.cloud.edd.umr.service.application.dto.result.MessageInboxPageResult;
 import net.hwyz.iov.cloud.edd.umr.service.application.dto.result.MessageUnreadCategoryResult;
 import net.hwyz.iov.cloud.edd.umr.service.application.dto.result.MessageUnreadResult;
+import net.hwyz.iov.cloud.edd.umr.service.domain.exception.MobileIdentityUnavailableException;
 import net.hwyz.iov.cloud.edd.umr.service.domain.exception.UmrErrorCode;
 import net.hwyz.iov.cloud.edd.umr.service.domain.model.MessageCategoryDo;
 import net.hwyz.iov.cloud.edd.umr.service.domain.model.MessageInboxItemDo;
@@ -182,7 +183,8 @@ public class MessageMobileAppService {
 
     private MessageInboxItemDo requireItem(String accountId, Long messageId) {
         if (accountId == null || accountId.isBlank()) {
-            throw new BusinessException(UmrErrorCode.MOBILE_AUTH_HEADER_MISSING, "缺少移动端鉴权头");
+            // 防御：可信身份由 adapter 层从框架安全上下文解析，走到这里说明透传链路异常（系统错误，非 401）
+            throw new MobileIdentityUnavailableException("缺少可信身份标识");
         }
         if (messageId == null || messageId <= 0) {
             throw invalid("id 非法: " + messageId);

@@ -1,6 +1,5 @@
 package net.hwyz.iov.cloud.edd.umr.service.adapter.web.controller.mpt;
 
-import jakarta.servlet.http.HttpServletRequest;
 import net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MptMessageCategoryQueryVo;
 import net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MptMessageCategoryVo;
 import net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MptMessageQueryVo;
@@ -86,7 +85,7 @@ class MptMessageControllerAnnotationTest {
     @DisplayName("APP 接口路径与免权限注解")
     void mobileMappings() throws Exception {
         Method page = net.hwyz.iov.cloud.edd.umr.service.adapter.web.controller.mobile.MessageMobileController.class
-                .getMethod("page", String.class, Integer.class, String.class, HttpServletRequest.class);
+                .getMethod("page", String.class, Integer.class, String.class);
         GetMapping mapping = page.getAnnotation(GetMapping.class);
         assertNotNull(mapping);
         assertTrue(Arrays.asList(mapping.value()).contains("/page"));
