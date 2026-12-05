@@ -10,6 +10,7 @@ import net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MessageItemVo;
 import net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MessagePageVo;
 import net.hwyz.iov.cloud.edd.umr.service.adapter.web.vo.MessageUnreadCountVo;
 import net.hwyz.iov.cloud.edd.umr.service.application.service.MessageMobileAppService;
+import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +26,9 @@ import java.util.List;
  * APP 消息中心接口（SGW → UMR）。
  * <p>
  * accountId 仅取自 SGW 透传头；请求参数中的 accountId 一律忽略。
+ * <p>
+ * 端上（用户面）接口统一返回 {@link ApiResponse} 包络，错误由框架以 HTTP 4xx + {@link ApiResponse} 返回；
+ * 无返回值的端点返回 {@code ApiResponse.ok()}。
  *
  * @author hwyz_leo
  */
@@ -45,9 +49,9 @@ public class MessageMobileController {
      * @return 分类列表
      */
     @GetMapping("/categories")
-    public List<MessageCategoryItemVo> categories(HttpServletRequest request) {
+    public ApiResponse<List<MessageCategoryItemVo>> categories(HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
-        return MobileMessageAssembler.fromCategoryResults(messageMobileAppService.categories(accountId));
+        return ApiResponse.ok(MobileMessageAssembler.fromCategoryResults(messageMobileAppService.categories(accountId)));
     }
 
     /**
@@ -60,13 +64,13 @@ public class MessageMobileController {
      * @return 分页结果
      */
     @GetMapping("/page")
-    public MessagePageVo page(@RequestParam(required = false) String cursor,
-                              @RequestParam(required = false) Integer pageSize,
-                              @RequestParam(required = false) String categoryCode,
-                              HttpServletRequest request) {
+    public ApiResponse<MessagePageVo> page(@RequestParam(required = false) String cursor,
+                                          @RequestParam(required = false) Integer pageSize,
+                                          @RequestParam(required = false) String categoryCode,
+                                          HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
-        return MobileMessageAssembler.fromPageResult(
-                messageMobileAppService.page(accountId, cursor, pageSize, categoryCode));
+        return ApiResponse.ok(MobileMessageAssembler.fromPageResult(
+                messageMobileAppService.page(accountId, cursor, pageSize, categoryCode)));
     }
 
     /**
@@ -76,9 +80,9 @@ public class MessageMobileController {
      * @return 未读数
      */
     @GetMapping("/unread-count")
-    public MessageUnreadCountVo unreadCount(HttpServletRequest request) {
+    public ApiResponse<MessageUnreadCountVo> unreadCount(HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
-        return MobileMessageAssembler.fromUnreadResult(messageMobileAppService.unreadCount(accountId));
+        return ApiResponse.ok(MobileMessageAssembler.fromUnreadResult(messageMobileAppService.unreadCount(accountId)));
     }
 
     /**
@@ -89,9 +93,9 @@ public class MessageMobileController {
      * @return 详情
      */
     @GetMapping("/{id}")
-    public MessageItemVo detail(@PathVariable Long id, HttpServletRequest request) {
+    public ApiResponse<MessageItemVo> detail(@PathVariable Long id, HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
-        return MobileMessageAssembler.fromItemResult(messageMobileAppService.detail(accountId, id));
+        return ApiResponse.ok(MobileMessageAssembler.fromItemResult(messageMobileAppService.detail(accountId, id)));
     }
 
     /**
@@ -99,11 +103,13 @@ public class MessageMobileController {
      *
      * @param id      消息 id
      * @param request HTTP 请求
+     * @return 空数据包络
      */
     @PostMapping("/{id}/read")
-    public void read(@PathVariable Long id, HttpServletRequest request) {
+    public ApiResponse<Void> read(@PathVariable Long id, HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
         messageMobileAppService.read(accountId, id);
+        return ApiResponse.ok();
     }
 
     /**
@@ -114,9 +120,9 @@ public class MessageMobileController {
      * @return 影响行数
      */
     @PostMapping("/read-all")
-    public Integer readAll(@RequestParam(required = false) String categoryCode, HttpServletRequest request) {
+    public ApiResponse<Integer> readAll(@RequestParam(required = false) String categoryCode, HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
-        return messageMobileAppService.readAll(accountId, categoryCode);
+        return ApiResponse.ok(messageMobileAppService.readAll(accountId, categoryCode));
     }
 
     /**
@@ -124,11 +130,13 @@ public class MessageMobileController {
      *
      * @param id      消息 id
      * @param request HTTP 请求
+     * @return 空数据包络
      */
     @DeleteMapping("/{id}")
-    public void delete(@PathVariable Long id, HttpServletRequest request) {
+    public ApiResponse<Void> delete(@PathVariable Long id, HttpServletRequest request) {
         String accountId = mobileAccountResolver.require(request);
         messageMobileAppService.delete(accountId, id);
+        return ApiResponse.ok();
     }
 
 }

@@ -3,13 +3,14 @@ package net.hwyz.iov.cloud.edd.umr.service.adapter.web.util;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.hwyz.iov.cloud.edd.umr.service.adapter.web.filter.MobileAccountHeaderFilter;
 import net.hwyz.iov.cloud.edd.umr.service.domain.exception.UmrErrorCode;
 import net.hwyz.iov.cloud.edd.umr.service.infrastructure.config.MessageProperties;
 import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import org.springframework.stereotype.Component;
 
 /**
- * APP 账号解析：仅信任 SGW 透传头（默认 X-Account-Id），缺失即 401。
+ * APP 账号解析：仅信任 SGW 透传头（默认 X-Account-Id），缺失由 {@link MobileAccountHeaderFilter} 拦截为 401。
  *
  * @author hwyz_leo
  */
@@ -32,7 +33,9 @@ public class MobileAccountResolver {
      */
     public String require(HttpServletRequest request) {
         String headerName = messageProperties.getMobile().getAuthHeader();
-        String accountId = request == null ? null : request.getHeader(headerName);
+        Object resolved = request == null ? null : request.getAttribute(MobileAccountHeaderFilter.ATTR_ACCOUNT_ID);
+        String accountId = resolved instanceof String value ? value
+                : (request == null ? null : request.getHeader(headerName));
         if (accountId == null || accountId.isBlank()) {
             log.warn("MOBILE_AUTH_HEADER_MISSING header={}", headerName);
             throw new BusinessException(UmrErrorCode.MOBILE_AUTH_HEADER_MISSING, "缺少移动端鉴权头");

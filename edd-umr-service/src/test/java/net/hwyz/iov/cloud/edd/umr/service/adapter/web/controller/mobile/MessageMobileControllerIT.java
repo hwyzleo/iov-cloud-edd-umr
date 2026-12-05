@@ -8,6 +8,8 @@ import net.hwyz.iov.cloud.edd.umr.service.domain.model.valueobject.MessageState;
 import net.hwyz.iov.cloud.edd.umr.service.domain.model.valueobject.MessageTargetType;
 import net.hwyz.iov.cloud.edd.umr.service.domain.repository.MessageRecipientRepository;
 import net.hwyz.iov.cloud.edd.umr.service.domain.repository.MessageRepository;
+import net.hwyz.iov.cloud.edd.umr.service.adapter.web.filter.MobileAccountHeaderFilter;
+import net.hwyz.iov.cloud.edd.umr.service.infrastructure.config.MessageProperties;
 import net.hwyz.iov.cloud.framework.web.handler.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,9 +38,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MessageMobileControllerIT extends BaseTest {
 
     private static final String ACCOUNT_HEADER = "X-Account-Id";
+    /** 框架成功码 **/
+    private static final String SUCCESS_CODE = "000000";
+    /** 框架参数错误码 **/
+    private static final String INVALID_PARAM_CODE = "100001";
+    /** 框架资源不存在码 **/
+    private static final String NOT_FOUND_CODE = "100004";
 
     @Autowired
     private MessageMobileController messageMobileController;
+    @Autowired
+    private MessageProperties messageProperties;
     @Autowired
     private MessageRepository messageRepository;
     @Autowired
@@ -49,6 +59,7 @@ class MessageMobileControllerIT extends BaseTest {
     @BeforeEach
     void setUpMockMvc() {
         mockMvc = MockMvcBuilders.standaloneSetup(messageMobileController)
+                .addFilter(new MobileAccountHeaderFilter(messageProperties))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -57,9 +68,12 @@ class MessageMobileControllerIT extends BaseTest {
     @DisplayName("TC-004-11：缺少 X-Account-Id 返回 401")
     void missingHeader() throws Exception {
         mockMvc.perform(get("/api/mobile/message/v1/page"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(INVALID_PARAM_CODE))
+                .andExpect(jsonPath("$.message").isNotEmpty());
         mockMvc.perform(get("/api/mobile/message/v1/unread-count"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(INVALID_PARAM_CODE));
     }
 
     @Test
@@ -75,26 +89,28 @@ class MessageMobileControllerIT extends BaseTest {
                         .param("accountId", otherAccount)
                         .param("pageSize", "10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(1))
-                .andExpect(jsonPath("$.items[0].messageId").value(messageId))
-                .andExpect(jsonPath("$.items[0].read").value(false));
+                .andExpect(jsonPath("$.code").value(SUCCESS_CODE))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].messageId").value(messageId))
+                .andExpect(jsonPath("$.data.items[0].read").value(false));
 
         mockMvc.perform(get("/api/mobile/message/v1/page").header(ACCOUNT_HEADER, otherAccount))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(1));
+                .andExpect(jsonPath("$.data.items.length()").value(1));
 
         mockMvc.perform(get("/api/mobile/message/v1/page").header(ACCOUNT_HEADER, "acc-" + UUID.randomUUID()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(0));
+                .andExpect(jsonPath("$.data.items.length()").value(0));
     }
 
     @Test
-    @DisplayName("非法游标返回 400")
+    @DisplayName("非法游标按信封面返回 HTTP 200 + 参数错误码")
     void invalidCursor() throws Exception {
         mockMvc.perform(get("/api/mobile/message/v1/page")
                         .header(ACCOUNT_HEADER, "acc-" + UUID.randomUUID())
                         .param("cursor", "not-base64!"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(INVALID_PARAM_CODE));
     }
 
     @Test
@@ -107,28 +123,34 @@ class MessageMobileControllerIT extends BaseTest {
 
         mockMvc.perform(get("/api/mobile/message/v1/" + messageId).header(ACCOUNT_HEADER, accountId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").value("正文"))
-                .andExpect(jsonPath("$.deepLink").value("iovapp://message/detail"));
+                .andExpect(jsonPath("$.code").value(SUCCESS_CODE))
+                .andExpect(jsonPath("$.data.content").value("正文"))
+                .andExpect(jsonPath("$.data.deepLink").value("iovapp://message/detail"));
 
         mockMvc.perform(post("/api/mobile/message/v1/" + messageId + "/read")
                         .header(ACCOUNT_HEADER, accountId).contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(SUCCESS_CODE));
         mockMvc.perform(get("/api/mobile/message/v1/unread-count").header(ACCOUNT_HEADER, accountId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(0));
+                .andExpect(jsonPath("$.data.total").value(0));
 
         mockMvc.perform(post("/api/mobile/message/v1/read-all").header(ACCOUNT_HEADER, accountId))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(SUCCESS_CODE))
+                .andExpect(jsonPath("$.data").isNumber());
 
         mockMvc.perform(delete("/api/mobile/message/v1/" + messageId).header(ACCOUNT_HEADER, accountId))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(SUCCESS_CODE));
         mockMvc.perform(get("/api/mobile/message/v1/page").header(ACCOUNT_HEADER, accountId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(0));
+                .andExpect(jsonPath("$.data.items.length()").value(0));
 
         mockMvc.perform(get("/api/mobile/message/v1/" + messageId)
                         .header(ACCOUNT_HEADER, "acc-" + UUID.randomUUID()))
-                .andExpect(status().is4xxClientError());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(NOT_FOUND_CODE));
     }
 
     private Long publishedMessage(String accountId, String otherAccount, Instant now) {
