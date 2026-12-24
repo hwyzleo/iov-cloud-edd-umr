@@ -67,6 +67,7 @@ class FlywayMigrationTest extends BaseTest {
         assertTrue(versions.contains("2"));
         assertTrue(versions.contains("3"));
         assertTrue(versions.contains("4"));
+        assertTrue(versions.contains("5"));
     }
 
     @Test
@@ -101,7 +102,7 @@ class FlywayMigrationTest extends BaseTest {
     }
 
     @Test
-    @DisplayName("V4：预约试驾分类 TEST_DRIVE 与 3 个 MC 模板种子存在")
+    @DisplayName("V4/V5：预约试驾分类 TEST_DRIVE 与 3 个 MC 模板种子存在，且模板使用名称/时段展示")
     void testDriveMessageSeeds() {
         Integer category = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tb_message_category WHERE code = 'TEST_DRIVE' AND row_valid = 1",
@@ -111,7 +112,9 @@ class FlywayMigrationTest extends BaseTest {
                 "CRM_TEST_DRIVE_REMINDER")) {
             Integer count = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM tb_msg_template WHERE code = ? AND type = 'MC'"
-                            + " AND row_valid = 1 AND msg_config LIKE '%appointmentNo%'",
+                            + " AND row_valid = 1 AND msg_config LIKE '%dealershipName%'"
+                            + " AND msg_config LIKE '%seriesName%' AND msg_config LIKE '%slotTime%'"
+                            + " AND msg_content LIKE '%{{dealershipName}}%'",
                     Integer.class, code);
             assertEquals(1, count, code);
         }
