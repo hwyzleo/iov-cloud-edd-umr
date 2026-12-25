@@ -26,6 +26,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -116,6 +117,29 @@ class TemplateAppServiceTest {
 
         assertThrows(BusinessException.class, () -> service.delete(new Long[]{1L}, "operator"));
         verify(templateRepository, never()).deleteByIds(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("测试推送：MC 模板明确拒绝且不触发限流与推送")
+    void testPushRejectsMcTemplate() {
+        MpMsgTemplateDo mcTemplate = MpMsgTemplateDo.builder()
+                .id(1L)
+                .name("测试模板")
+                .code("TPL_MC")
+                .type("MC")
+                .msgTitle("标题")
+                .msgContent("内容")
+                .msgConfig("{\"params\":[\"name\"]}")
+                .rowVersion(1)
+                .rowValid(true)
+                .build();
+        when(templateRepository.getById(1L)).thenReturn(Optional.of(mcTemplate));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.testPush(testCmd()));
+
+        assertTrue(ex.getMessage().contains("仅推送模板（MP）支持测试推送"));
+        verify(rateLimiter, never()).tryAcquire(anyString(), anyString());
+        verify(pushAppService, never()).testPush(any(), any());
     }
 
     @Test

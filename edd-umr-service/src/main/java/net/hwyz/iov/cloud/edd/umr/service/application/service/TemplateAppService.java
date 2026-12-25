@@ -190,6 +190,9 @@ public class TemplateAppService {
         MpMsgTemplateDo template = mpMsgTemplateRepository.getById(cmd.getTemplateId())
                 .filter(item -> Boolean.TRUE.equals(item.getRowValid()))
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND, "模板不存在"));
+        if (!MP_TEMPLATE_TYPE.equals(template.getType())) {
+            throw invalid("仅推送模板（MP）支持测试推送");
+        }
         msgConfigValidator.validate(template.getMsgConfig(), template.getMsgTitle(), template.getMsgContent());
         if (!testPushRateLimiter.tryAcquire(cmd.getOperator(), template.getCode())) {
             throw invalid("测试推送过于频繁，请 10 秒后重试");
