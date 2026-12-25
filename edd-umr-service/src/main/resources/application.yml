@@ -63,5 +63,7 @@ umr:
 
 sp:
   jpush:
+    # 生产环境应为 true；开发/沙箱环境设为 false
+    apns-production: ${SP_JPUSH_APNS_PRODUCTION:true}
     connect-timeout: 2s
     read-timeout: 5s

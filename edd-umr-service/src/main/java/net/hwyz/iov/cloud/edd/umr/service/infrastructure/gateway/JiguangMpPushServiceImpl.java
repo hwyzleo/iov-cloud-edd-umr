@@ -50,15 +50,21 @@ public class JiguangMpPushServiceImpl implements ExMpPushService {
      * 读取超时
      */
     private final Duration readTimeout;
+    /**
+     * 是否使用生产 APNs 环境
+     */
+    private final boolean apnsProduction;
 
     public JiguangMpPushServiceImpl(@Value("${sp.jpush.app-key:}") String appKey,
                                     @Value("${sp.jpush.master-secret:}") String masterSecret,
                                     @Value("${sp.jpush.connect-timeout:2s}") Duration connectTimeout,
-                                    @Value("${sp.jpush.read-timeout:5s}") Duration readTimeout) {
+                                    @Value("${sp.jpush.read-timeout:5s}") Duration readTimeout,
+                                    @Value("${sp.jpush.apns-production:true}") boolean apnsProduction) {
         this.appKey = appKey;
         this.masterSecret = masterSecret;
         this.connectTimeout = connectTimeout;
         this.readTimeout = readTimeout;
+        this.apnsProduction = apnsProduction;
     }
 
     @Override
@@ -106,6 +112,7 @@ public class JiguangMpPushServiceImpl implements ExMpPushService {
         Map<String, Object> body = new HashMap<>();
         body.put("platform", "all");
         body.put("audience", Map.of("registration_id", Set.of(pushToken)));
+        body.put("options", Map.of("apns_production", apnsProduction));
         if (notification != null) {
             body.put("notification", notification);
         }
