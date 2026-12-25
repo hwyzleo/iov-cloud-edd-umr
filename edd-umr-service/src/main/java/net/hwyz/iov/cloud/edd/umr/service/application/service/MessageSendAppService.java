@@ -2,7 +2,6 @@ package net.hwyz.iov.cloud.edd.umr.service.application.service;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.edd.umr.service.application.dto.cmd.MessageSendCmd;
 import net.hwyz.iov.cloud.edd.umr.service.application.dto.result.MessageComposition;
 import net.hwyz.iov.cloud.edd.umr.service.application.dto.result.MessageSendResult;
@@ -24,14 +23,12 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * 消息中心内部契约发送应用服务：模板渲染、账号幂等、可选推送。
  *
  * @author hwyz_leo
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MessageSendAppService {
@@ -39,7 +36,7 @@ public class MessageSendAppService {
     private final MessageRepository messageRepository;
     private final MessageRecipientRepository messageRecipientRepository;
     private final MessageContentComposer messageContentComposer;
-    private final PushAppService pushAppService;
+    private final MessagePushDispatcher messagePushDispatcher;
     private final MessageProperties messageProperties;
     private final Clock clock;
 
@@ -121,29 +118,13 @@ public class MessageSendAppService {
         }
         messageRecipientRepository.insertIgnoreBatch(recipients);
         if (composition.isPushEnabled()) {
-            deliverPush(messageId, composition, newAccounts, now);
+            messagePushDispatcher.dispatch(messageId, composition.getCategoryCode(),
+                    composition.getPushTemplateCode(), newAccounts, now);
         }
         return MessageSendResult.builder()
                 .acceptedCount(newAccounts.size())
                 .skippedCount(skipped)
                 .build();
-    }
-
-    /**
-     * 逐账号触发提醒推送；任何推送异常均内部消化，不影响消息落库与受理结果。
-     */
-    private void deliverPush(Long messageId, MessageComposition composition, List<String> accounts, Instant now) {
-        for (String accountId : accounts) {
-            try {
-                Optional<Long> pushRecordId = pushAppService.pushMessageCenter(accountId, messageId,
-                        composition.getCategoryCode(), composition.getPushTemplateCode(), now);
-                pushRecordId.ifPresent(id -> messageRecipientRepository
-                        .findInboxItemByMessageId(accountId, messageId, now)
-                        .ifPresent(item -> messageRecipientRepository.updatePushRecordId(item.getId(), id)));
-            } catch (Exception e) {
-                log.warn("消息中心推送失败 messageId={} type={}", messageId, e.getClass().getSimpleName());
-            }
-        }
     }
 
     private static BusinessException invalid(String detail) {

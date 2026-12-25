@@ -41,6 +41,7 @@ public class MessageMgmtAppService {
     private final MessageRepository messageRepository;
     private final MessageRecipientRepository messageRecipientRepository;
     private final MessageContentComposer messageContentComposer;
+    private final MessagePushDispatcher messagePushDispatcher;
     private final DeepLinkValidator deepLinkValidator;
     private final Clock clock;
 
@@ -200,7 +201,33 @@ public class MessageMgmtAppService {
             }
             messageRecipientRepository.insertIgnoreBatch(recipients);
         }
+        deliverPushIfEnabled(existing, id, now);
         return 1;
+    }
+
+    /**
+     * 发布后按“同时推送”开关触发站内信推送。
+     * <p>
+     * targetType=ALL 暂无全量账号枚举，保持发布成功并告警跳过；推送异常不回滚发布。
+     */
+    private void deliverPushIfEnabled(MessageDo message, Long messageId, Instant now) {
+        if (!message.isPushEnabled()) {
+            return;
+        }
+        if (message.getTargetType() == MessageTargetType.ALL) {
+            log.warn("MPT 消息发布跳过推送 messageId={} reason=targetTypeAllUnsupported", messageId);
+            return;
+        }
+        if (message.getPushTemplateCode() == null || message.getPushTemplateCode().isBlank()) {
+            log.warn("MPT 消息发布跳过推送 messageId={} reason=pushTemplateCodeBlank", messageId);
+            return;
+        }
+        if (message.getTargetAccountIds() == null || message.getTargetAccountIds().isEmpty()) {
+            log.warn("MPT 消息发布跳过推送 messageId={} reason=targetAccountIdsEmpty", messageId);
+            return;
+        }
+        messagePushDispatcher.dispatchAfterCommit(messageId, message.getCategoryCode(),
+                message.getPushTemplateCode(), message.getTargetAccountIds(), now);
     }
 
     /**

@@ -11,17 +11,26 @@ import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * MPT 消息管理集成测试（草稿、发布、撤回、删除与白名单校验）。
@@ -40,6 +49,9 @@ class MessageMgmtAppServiceTest extends BaseTest {
     private MessageRepository messageRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @MockBean
+    private PushAppService pushAppService;
 
     @Test
     @DisplayName("TC-004-07：DRAFT 不可见 → 发布后指定账号可见 → 撤回后不可见")
@@ -116,6 +128,62 @@ class MessageMgmtAppServiceTest extends BaseTest {
 
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tb_message WHERE category_code = ?", Integer.class, categoryCode));
+    }
+
+    @Test
+    @DisplayName("MPT 发布 LIST + 同时推送：逐账号触发推送并回填 push_record_id")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void publishListWithPushTriggersPushAndBackfillsRecordId() {
+        String categoryCode = createCategory();
+        String accountA = "acc-" + UUID.randomUUID();
+        String accountB = "acc-" + UUID.randomUUID();
+        Long id = null;
+        try {
+            MessageMgmtCmd create = cmd(categoryCode, "LIST", List.of(accountA, accountB));
+            create.setPushEnabled(true);
+            create.setPushTemplateCode("MESSAGE_CENTER_NOTIFY");
+            id = messageMgmtAppService.create(create);
+            Long messageId = id;
+            when(pushAppService.pushMessageCenter(eq(accountA), eq(messageId), eq(categoryCode),
+                    eq("MESSAGE_CENTER_NOTIFY"), any())).thenReturn(Optional.of(9001L));
+            when(pushAppService.pushMessageCenter(eq(accountB), eq(messageId), eq(categoryCode),
+                    eq("MESSAGE_CENTER_NOTIFY"), any())).thenReturn(Optional.of(9002L));
+
+            assertEquals(1, messageMgmtAppService.publish(messageId, null, "tester"));
+
+            assertEquals(MessageState.PUBLISHED.name(), messageMgmtAppService.get(messageId).getState());
+            assertEquals(9001L, jdbcTemplate.queryForObject(
+                    "SELECT push_record_id FROM tb_message_recipient WHERE message_id = ? AND account_id = ?",
+                    Long.class, messageId, accountA));
+            assertEquals(9002L, jdbcTemplate.queryForObject(
+                    "SELECT push_record_id FROM tb_message_recipient WHERE message_id = ? AND account_id = ?",
+                    Long.class, messageId, accountB));
+            verify(pushAppService).pushMessageCenter(eq(accountA), eq(messageId), eq(categoryCode),
+                    eq("MESSAGE_CENTER_NOTIFY"), any());
+            verify(pushAppService).pushMessageCenter(eq(accountB), eq(messageId), eq(categoryCode),
+                    eq("MESSAGE_CENTER_NOTIFY"), any());
+        } finally {
+            if (id != null) {
+                jdbcTemplate.update("DELETE FROM tb_message_recipient WHERE message_id = ?", id);
+                jdbcTemplate.update("DELETE FROM tb_message WHERE id = ?", id);
+            }
+            jdbcTemplate.update("DELETE FROM tb_message_category WHERE code = ?", categoryCode);
+        }
+    }
+
+    @Test
+    @DisplayName("MPT 发布 targetType=ALL + 同时推送：发布成功且跳过推送")
+    void publishAllWithPushSkipsPush() {
+        String categoryCode = createCategory();
+        MessageMgmtCmd create = cmd(categoryCode, "ALL", null);
+        create.setPushEnabled(true);
+        create.setPushTemplateCode("MESSAGE_CENTER_NOTIFY");
+        Long id = messageMgmtAppService.create(create);
+
+        assertEquals(1, messageMgmtAppService.publish(id, null, "tester"));
+
+        assertEquals(MessageState.PUBLISHED.name(), messageMgmtAppService.get(id).getState());
+        verify(pushAppService, never()).pushMessageCenter(any(), any(), any(), any(), any());
     }
 
     private MessageMgmtCmd cmd(String categoryCode, String targetType, List<String> targetAccounts) {
